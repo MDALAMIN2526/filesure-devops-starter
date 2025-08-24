@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: filesure-config
+  namespace: filesure
+data:
+  MONGO_DB: "filesure"
+  JOBS_COLLECTION: "jobs"
+  AZURE_CONTAINER: "documents"
+  LOCK_TTL_SECONDS: "600"

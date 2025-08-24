@@ -1,0 +1,8 @@
+# Example values to improve scraping if using kube-prometheus-stack (optional)
+prometheus:
+  prometheusSpec:
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+grafana:
+  adminUser: admin
+  adminPassword: admin

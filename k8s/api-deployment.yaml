@@ -1,0 +1,63 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: filesure
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: filesure-api
+  namespace: filesure
+  labels: { app: filesure-api }
+spec:
+  type: ClusterIP
+  selector: { app: filesure-api }
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filesure-api
+  namespace: filesure
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: filesure-api }
+  template:
+    metadata:
+      labels: { app: filesure-api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5001"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: api
+          image: <REGISTRY>/<NAMESPACE>/filesure-api:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef: { name: filesure-secrets, key: MONGO_URI }
+            - name: MONGO_DB
+              valueFrom:
+                configMapKeyRef: { name: filesure-config, key: MONGO_DB }
+            - name: AZURE_BLOB_CONN
+              valueFrom:
+                secretKeyRef: { name: filesure-secrets, key: AZURE_BLOB_CONN }
+            - name: AZURE_CONTAINER
+              valueFrom:
+                configMapKeyRef: { name: filesure-config, key: AZURE_CONTAINER }
+          ports:
+            - containerPort: 5001
+          readinessProbe:
+            httpGet: { path: /metrics, port: 5001 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /metrics, port: 5001 }
+            initialDelaySeconds: 15
+            periodSeconds: 20

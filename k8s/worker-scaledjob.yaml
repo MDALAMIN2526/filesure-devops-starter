@@ -1,0 +1,51 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: filesure-worker-scaledjob
+  namespace: filesure
+spec:
+  pollingInterval: 10
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  maxReplicaCount: 30
+  rolloutStrategy: gradual
+  triggers:
+    - type: mongodb
+      metadata:
+        connectionStringFromEnv: MONGO_URI
+        dbName: filesure
+        collection: jobs
+        # Count pending jobs
+        query: '{"jobStatus":"pending"}'
+        threshold: "1"
+  jobTargetRef:
+    parallelism: 1
+    completions: 1
+    backoffLimit: 0
+    template:
+      spec:
+        restartPolicy: Never
+        containers:
+          - name: worker
+            image: <REGISTRY>/<NAMESPACE>/filesure-worker:latest
+            imagePullPolicy: IfNotPresent
+            env:
+              - name: MONGO_URI
+                valueFrom:
+                  secretKeyRef: { name: filesure-secrets, key: MONGO_URI }
+              - name: MONGO_DB
+                valueFrom:
+                  configMapKeyRef: { name: filesure-config, key: MONGO_DB }
+              - name: JOBS_COLLECTION
+                valueFrom:
+                  configMapKeyRef: { name: filesure-config, key: JOBS_COLLECTION }
+              - name: AZURE_BLOB_CONN
+                valueFrom:
+                  secretKeyRef: { name: filesure-secrets, key: AZURE_BLOB_CONN }
+              - name: AZURE_CONTAINER
+                valueFrom:
+                  configMapKeyRef: { name: filesure-config, key: AZURE_CONTAINER }
+              - name: LOCK_TTL_SECONDS
+                valueFrom:
+                  configMapKeyRef: { name: filesure-config, key: LOCK_TTL_SECONDS }
+            # The container exits after finishing one job (entrypoint picks one if JOB_ID is absent)

@@ -1,0 +1,77 @@
+name: filesure-ci-cd
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+env:
+  REGISTRY: docker.io
+  IMAGE_PREFIX: <your-dockerhub-username>
+  API_IMAGE: filesure-api
+  WORKER_IMAGE: filesure-worker
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker login
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+
+      - name: Build API image
+        run: |
+          docker build -f api/Dockerfile -t $REGISTRY/$IMAGE_PREFIX/$API_IMAGE:${{ github.sha }} .
+          docker tag $REGISTRY/$IMAGE_PREFIX/$API_IMAGE:${{ github.sha }} $REGISTRY/$IMAGE_PREFIX/$API_IMAGE:latest
+      - name: Build Worker image
+        run: |
+          docker build -f worker/Dockerfile -t $REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:${{ github.sha }} .
+          docker tag $REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:${{ github.sha }} $REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:latest
+
+      - name: Push images
+        run: |
+          docker push $REGISTRY/$IMAGE_PREFIX/$API_IMAGE:${{ github.sha }}
+          docker push $REGISTRY/$IMAGE_PREFIX/$API_IMAGE:latest
+          docker push $REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:${{ github.sha }}
+          docker push $REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:latest
+
+      - name: Save image refs
+        run: |
+          echo "API_URI=$REGISTRY/$IMAGE_PREFIX/$API_IMAGE:${{ github.sha }}" >> $GITHUB_ENV
+          echo "WORKER_URI=$REGISTRY/$IMAGE_PREFIX/$WORKER_IMAGE:${{ github.sha }}" >> $GITHUB_ENV
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG_B64 }}" | base64 -d > ~/.kube/config
+
+      - name: Apply base manifests
+        run: |
+          kubectl apply -f k8s/api-deployment.yaml
+          kubectl apply -f k8s/mongodb-deployment.yaml
+          kubectl apply -f k8s/secrets.yaml
+          kubectl apply -f k8s/configmap.yaml
+          kubectl apply -f k8s/prometheus.yaml
+          kubectl apply -f k8s/grafana.yaml
+          kubectl apply -f k8s/worker-scaledjob.yaml
+
+      - name: Update Deployment images
+        run: |
+          kubectl -n filesure set image deployment/filesure-api api=$API_URI
+          # ScaledJob uses :latest by default; bump tag if desired via kustomize/helm in future.
+
+      - name: Rollout status
+        run: |
+          kubectl -n filesure rollout status deployment/filesure-api
+          kubectl -n filesure rollout status deployment/mongo
+          kubectl -n filesure rollout status deployment/prometheus
+          kubectl -n filesure rollout status deployment/grafana
